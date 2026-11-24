@@ -183,6 +183,7 @@ declare global {
       fieldHints: (el: HTMLElement) => SmartFillFieldHints;
       customFieldKey: (el: HTMLElement) => { key: string; label: string } | null;
       labelSimilarity: (a: string, b: string) => number;
+      plausibleValue: (field: string, value: string) => boolean;
       ALIASES: Record<string, string[]>;
       fillNow?: () => Promise<{ filled: number; disabled?: boolean }>;
       fields?: {

@@ -204,12 +204,12 @@ try {
   const gInputs = page.locator("input");
   check("gform: phone autofilled", await gInputs.nth(0).inputValue(), "+44 20 7946 0000");
   await gInputs.nth(0).fill("+44 7700 900123");
-  await gInputs.nth(1).fill("1835");
+  await gInputs.nth(1).fill("2016");
   await gInputs.nth(2).fill("London or remote");
   await page.click("#gsubmit");
   await page.waitForTimeout(500);
   const afterG = (await storage()).smartfill_profile?.fields || {};
-  check("gform: learned on scripted submit", [afterG.phone, afterG.graduation_year], ["+44 7700 900123", "1835"]);
+  check("gform: learned on scripted submit", [afterG.phone, afterG.graduation_year], ["+44 7700 900123", "2016"]);
   check("gform: custom question saved by label",
     (await storage()).smartfill_profile?.custom?.["preferred work location"],
     { label: "Preferred work location", value: "London or remote", updated_at: (await storage()).smartfill_profile?.custom?.["preferred work location"]?.updated_at });

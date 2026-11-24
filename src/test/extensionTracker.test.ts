@@ -87,6 +87,28 @@ describe("tracker: reading the job", () => {
       .toBe(t.jobKey(url));
   });
 
+  it("recognises Oracle Recruiting job pages routed by the hash", () => {
+    const url = "https://jobs.hexaware.com/#en/sites/CX_1/job/605215";
+    const doc = page(`<h1 class="job-details__title">Gen AI Developer</h1>
+      <div class="job-details__description-content">Job Summary: We are looking for a fresh graduate. Key Responsibilities:
+      develop and implement machine learning models. Required Skills and Qualifications: Python, PyTorch, NLP and a
+      bachelor's degree in Computer Science or a related field. ${"More detail. ".repeat(20)}</div>`);
+    expect(t.isJobPage(doc, url)).toBe(true);
+    expect(t.extractJob(doc, url)).toMatchObject({ title: "Gen AI Developer", company: "Hexaware", platform: "Oracle Recruiting" });
+    // Each job has its own key, shared with its application steps.
+    expect(t.jobKey(url)).toBe("oracle:jobs.hexaware.com:605215");
+    expect(t.jobKey("https://jobs.hexaware.com/#en/sites/CX_1/job/605215/apply/email")).toBe(t.jobKey(url));
+    expect(t.jobKey("https://jobs.hexaware.com/#en/sites/CX_1/job/605216")).not.toBe(t.jobKey(url));
+    expect(t.jobLink(url)).toBe(url);
+  });
+
+  it("keeps hash routes apart on other single-page career sites, but ignores anchors", () => {
+    expect(t.jobKey("https://careers.acme.com/#/jobs/12")).not.toBe(t.jobKey("https://careers.acme.com/#/jobs/13"));
+    expect(t.jobKey("https://careers.acme.com/jobs/12#apply")).toBe(t.jobKey("https://careers.acme.com/jobs/12"));
+    // A list of openings isn't one job's page.
+    expect(t.isJobPage(page(`<main>${"Open roles in engineering and design. ".repeat(10)}</main>`), "https://careers.acme.com/#/jobs")).toBe(false);
+  });
+
   it("reads Lever pages from the layout and the URL", () => {
     const doc = page(`<div class="posting-headline"><h2>Data Analyst</h2></div><div class="posting-categories"><div class="location">Remote</div></div>`);
     const job = t.extractJob(doc, "https://jobs.lever.co/north-star/0b2d6f4c-1d2e-4f3a-9b8c-7d6e5f4a3b2c/apply");

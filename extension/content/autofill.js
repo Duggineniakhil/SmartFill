@@ -4,7 +4,12 @@
     // The popup may inject this file again into a tab that already has it.
     if (window.__SMARTFILL__.fillNow)
         return;
-    const { classify, customFieldKey, labelSimilarity } = window.__SMARTFILL__;
+    const { classify, customFieldKey, labelSimilarity, plausibleValue } = window.__SMARTFILL__;
+    // Profile values that don't fit their field ("9" as an email, a LinkedIn
+    // link as the country) were learned from a mislabelled field: drop them.
+    function cleanFields(fields = {}) {
+        return Object.fromEntries(Object.entries(fields).filter(([k, v]) => plausibleValue(k, v)));
+    }
     // Confidence thresholds (see classify() in detectFields.ts):
     // >= AUTOFILL_THRESHOLD: filled silently (if auto-fill is on), filled by
     //   "Fill this page", and captured into the profile on submit.
@@ -42,7 +47,8 @@
             return String(el.value || "").trim();
         return String(el.innerText || el.textContent || "").trim();
     }
-    function getProfileValue(profileFields, key) {
+    function getProfileValue(allFields, key) {
+        const profileFields = cleanFields(allFields);
         if (profileFields[key])
             return profileFields[key];
         const synonyms = {
@@ -81,7 +87,8 @@
                 continue;
             const { canonicalField, confidence } = classify(el);
             if (canonicalField && confidence >= AUTOFILL_THRESHOLD) {
-                collected[canonicalField] = val;
+                if (plausibleValue(canonicalField, val))
+                    collected[canonicalField] = val;
                 continue;
             }
             if (!learnCustom || val.length > CUSTOM_VALUE_MAX)
@@ -101,7 +108,7 @@
                 return;
             const now = new Date().toISOString();
             const existingProfile = data.smartfill_profile || { fields: {} };
-            const mergedFields = { ...existingProfile.fields, ...collected };
+            const mergedFields = cleanFields({ ...existingProfile.fields, ...collected });
             const mergedCustom = { ...(existingProfile.custom || {}) };
             for (const [key, entry] of Object.entries(customCollected)) {
                 mergedCustom[key] = { ...entry, updated_at: now };
@@ -425,8 +432,15 @@
                         unmarkField(el);
                     continue;
                 }
-                if (el.dataset.smartfill === "1")
-                    continue;
+                if (el.dataset.smartfill === "1") {
+                    // Some frameworks re-render and wipe a value SmartFill set. The user
+                    // clearing it removes the outline, so only refill while it's still
+                    // marked as filled, and only a few times.
+                    const tries = Number(el.dataset.smartfillTries || "1");
+                    if (el.dataset.smartfillStatus !== "filled" || tries >= 3)
+                        continue;
+                    el.dataset.smartfillTries = String(tries + 1);
+                }
                 const fill = resolveFill(el, profile);
                 if (!fill) {
                     if (isMissingCandidate(el))
@@ -447,14 +461,65 @@
             markMissing(missing);
         });
     }
-    let scanTimer;
+    // At most one scan every 300 ms, however busy the page is. (Waiting for the
+    // page to go quiet meant busy single-page apps were never scanned at all.)
+    let scanTimer = null;
     function scheduleScan() {
-        clearTimeout(scanTimer);
-        scanTimer = setTimeout(scan, 250);
+        if (scanTimer)
+            return;
+        scanTimer = setTimeout(() => { scanTimer = null; scan(); }, 300);
     }
     scheduleScan();
-    const obs = new MutationObserver(scheduleScan);
-    obs.observe(document.documentElement, { childList: true, subtree: true });
+    // Ignore SmartFill's own badges and style changes that don't involve fields
+    // (animations, carousels), so busy pages aren't rescanned all the time.
+    const relevant = (r) => {
+        const t = r.target;
+        if (t.nodeType !== 1 || t.closest?.(`.${BADGE_CLASS}, .smartfill-ai-draft`))
+            return false;
+        if (r.type === "childList") {
+            return Array.from(r.addedNodes).some((n) => n.nodeType === 1 && !n.querySelector?.(`.${BADGE_CLASS}`));
+        }
+        return t.matches(INPUT_SEL) ? !t.dataset.smartfillStatus : t.querySelector(INPUT_SEL) !== null;
+    };
+    const obs = new MutationObserver((records) => { if (records.some(relevant))
+        scheduleScan(); });
+    // Steps of multi-page forms are often shown by toggling a class or style.
+    obs.observe(document.documentElement, {
+        childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-hidden"],
+    });
+    // Single-page apps change route without reloading.
+    window.addEventListener("hashchange", () => { scheduleScan(); burst(); });
+    window.addEventListener("popstate", () => { scheduleScan(); burst(); });
+    // A field that appeared without any DOM change (an animation finishing).
+    document.addEventListener("focusin", (e) => {
+        const el = e.target;
+        if (el?.matches?.(INPUT_SEL) && !fieldValue(el))
+            scheduleScan();
+    }, true);
+    // Profile edits in the popup, and newly learned values, apply right away.
+    chrome.storage.onChanged?.addListener((changes, area) => {
+        if (area === "local" && (changes.smartfill_profile || changes.smartfill_settings || changes.enabled))
+            scheduleScan();
+    });
+    // Look again a few times after load and after each route change, for forms
+    // that render late without touching the DOM in ways we observe.
+    function burst() {
+        for (const ms of [1000, 2500, 5000, 10000])
+            setTimeout(scheduleScan, ms);
+    }
+    burst();
+    // Clean values learned from mislabelled fields before this fix, once.
+    if (window === window.top) {
+        chrome.storage.local.get(["smartfill_profile"], (data) => {
+            const profile = data.smartfill_profile;
+            if (!profile?.fields)
+                return;
+            const fields = cleanFields(profile.fields);
+            if (Object.keys(fields).length !== Object.keys(profile.fields).length) {
+                chrome.storage.local.set({ smartfill_profile: { ...profile, fields } });
+            }
+        });
+    }
     // "Fill this page": fills every empty field matched at AUTOFILL_THRESHOLD
     // or above (or by an exact custom label), even when silent auto-fill is off. It writes the whole page with
     // no per-field review, so it uses the same bar as silent auto-fill; weaker

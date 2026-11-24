@@ -361,6 +361,10 @@ describe("AI drafting: custom dropdowns (Workday, React Select)", () => {
           <div class="select__placeholder">Start typing...</div>
           <input id="school" role="combobox" aria-haspopup="true" aria-labelledby="school-label">
         </div></div>
+        <div class="upload"><div><span>Akhil_Resume_Eric_Robotics.pdf</span><button type="button">Clear</button></div>
+          <div class="rs-container"><div class="select__control">
+            <input id="nolabel" role="combobox" aria-haspopup="true">
+          </div></div></div>
       </form>`;
     workday("auth", "auth");
     reactSelect("lvl", ["Junior", "Mid-level", "Senior"]);

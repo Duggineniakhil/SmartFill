@@ -36,7 +36,10 @@
   const clean = (s: string | null | undefined) => String(s || "").replace(/\s+/g, " ").trim();
   const stripLabel = (s: string) => clean(s).replace(/\s*\*\s*$/, "").replace(/\s*\(?required\)?\s*$/i, "").trim();
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const skipLabel = (label: string) => !label || label.length < 3 || label.length > 400 || SENSITIVE.test(label) || CONSENT.test(label);
+  // Text from an upload box ("Akhil_Resume.pdf Clear", "Attach Dropbox") is
+  // never a question.
+  const FILE_TEXT = /\.(pdf|docx?|rtf|txt|odt|pages|png|jpe?g)\b|\b(attach|upload|drag (and|&) drop|dropbox|google drive|enter manually|browse files?)\b/i;
+  const skipLabel = (label: string) => !label || label.length < 3 || label.length > 400 || SENSITIVE.test(label) || CONSENT.test(label) || FILE_TEXT.test(label);
 
   function shown(el: Element): boolean {
     const r = el.getBoundingClientRect();
@@ -155,6 +158,8 @@
       for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
         // Stop at the first option.
         if (stopAt.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING || stopAt.contains(n)) break;
+        // Button captions ("Clear", "Remove") and upload boxes aren't labels.
+        if (n.parentElement?.closest('button, [role="button"], [role="listbox"]')) continue;
         if (clean(n.textContent).replace(/\*/g, "").length >= 2) last = n;
       }
       if (last) {
@@ -558,8 +563,11 @@
     }
   }
 
-  let timer: ReturnType<typeof setTimeout>;
-  const schedule = () => { clearTimeout(timer); timer = setTimeout(scan, 600); };
+  // At most one scan every 600 ms, even on pages that never stop changing.
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const schedule = () => { if (timer) return; timer = setTimeout(() => { timer = null; scan(); }, 600); };
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("popstate", schedule);
   refreshReady().then(schedule);
   new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
   chrome.storage.onChanged?.addListener((changes, area) => {

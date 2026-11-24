@@ -25,9 +25,14 @@
     { id: "linkedin", name: "LinkedIn", test: (u) => /(^|\.)linkedin\.com$/.test(u.hostname) && u.pathname.startsWith("/jobs") },
     { id: "smartrecruiters", name: "SmartRecruiters", test: (u) => /(^|\.)smartrecruiters\.com$/.test(u.hostname) },
     { id: "icims", name: "iCIMS", test: (u) => /(^|\.)icims\.com$/.test(u.hostname) },
+    // Oracle Recruiting Cloud, often on a company domain with a hash route:
+    // jobs.example.com/#en/sites/CX_1/job/605215
+    { id: "oracle", name: "Oracle Recruiting", test: (u) => ORACLE_JOB.test(u.pathname + u.hash) },
     { id: "wellfound", name: "Wellfound", test: (u) => /(^|\.)wellfound\.com$/.test(u.hostname) && u.pathname.includes("/jobs") },
     { id: "google_forms", name: "Google Forms", test: (u) => u.hostname === "docs.google.com" && u.pathname.startsWith("/forms") },
   ];
+
+  const ORACLE_JOB = /\/sites\/[^/]+\/(?:job|requisitions\/preview)\/(\d+)/i;
 
   // Only the final step of an application counts. "Apply" / "Apply now" open
   // the form, and "Next" / "Continue" move between Workday pages.
@@ -72,12 +77,21 @@
       if (id) return `linkedin:${id}`;
     }
     if (p === "icims" && (m = u.pathname.match(/^\/jobs\/(\d+)/))) return `icims:${host}:${m[1]}`;
+    if (p === "oracle" && (m = (u.pathname + u.hash).match(ORACLE_JOB))) return `oracle:${host}:${m[1]}`;
     if (p === "google_forms" && (m = u.pathname.match(/\/forms\/(?:u\/\d+\/)?d\/(?:e\/)?([^/]+)/))) return `gforms:${m[1]}`;
-    // Generic: drop the query, the hash and a trailing apply step.
-    const path = u.pathname
+    // Generic: drop the query and a trailing apply step. The hash only counts
+    // when the site routes with it (#/jobs/123), else it's just an anchor.
+    const strip = (s: string) => s
       .replace(/\/(apply|application|applymanually|autofillwithresume|useMyLastApplication)(\/.*)?$/i, "")
       .replace(/\/+$/, "");
-    return `${host}${path}`.toLowerCase();
+    const route = hashRoute(u);
+    return `${host}${strip(u.pathname)}${route ? `#${strip(route)}` : ""}`.toLowerCase();
+  }
+
+  // "#/jobs/123" or "#en/sites/CX/job/123": a route, not an in-page anchor.
+  function hashRoute(u: URL): string {
+    const h = u.hash.replace(/^#!?/, "");
+    return h.includes("/") ? h : "";
   }
 
   // Link back to the posting rather than the application step.
@@ -88,7 +102,8 @@
     for (const k of keep) if (u.searchParams.get(k)) params.set(k, u.searchParams.get(k)!);
     const path = u.pathname.replace(/\/(apply|application)(\/.*)?$/i, "") || "/";
     const q = params.toString();
-    return `${u.origin}${path}${q ? `?${q}` : ""}`;
+    const route = hashRoute(u).replace(/\/(apply|application)(\/.*)?$/i, "");
+    return `${u.origin}${path}${q ? `?${q}` : ""}${route ? `#${route}` : ""}`;
   }
 
   interface JobPostingLd { title?: string; company?: string; location?: string; description?: string }
@@ -216,6 +231,10 @@
         title ||= text(doc, [".iCIMS_Header h1", "h1.iCIMS_Header", "h1"]);
         location = icimsLocation(doc) || location;
         break;
+      case "oracle":
+        title ||= text(doc, [".job-details__title", '[class*="job-details__title"]', "h1"]);
+        location ||= text(doc, [".job-details__subtitle [class*='location']", '[class*="job-details__location"]']);
+        break;
       case "google_forms":
         title ||= text(doc, ['[role="heading"][aria-level="1"]', '[role="heading"]']) || clean(doc.title);
         break;
@@ -255,6 +274,7 @@
     '[data-automation-id="jobPostingDescription"]',
     ".job__description", "#content .body", "#content",
     ".jobs-description__content", ".jobs-description", "#job-details", ".description__text",
+    ".job-details__description-content", '[class*="job-details__description"]',
     ".ashby-job-posting-description", '[class*="descriptionText"]',
     '[class*="job-description"]', '[class*="jobDescription"]', "#job-description",
     "main", "article", '[role="main"]',
@@ -340,6 +360,9 @@
     return cachedRequirements(job.key);
   }
 
+  // Wording only a single job's description uses (a list of jobs doesn't).
+  const POSTING_TEXT = /\b(responsibilities|qualifications|requirements|what you('ll| will) do|about the role|job (summary|description)|key skills|who you are)\b/i;
+
   function isJobPage(doc: Document, href: string): boolean {
     const url = new URL(href);
     const platform = platformOf(url);
@@ -349,8 +372,10 @@
     }
     if (platform) return true;
     if (readJsonLd(doc)) return true;
-    const jobish = JOBISH_PATH.test(url.pathname) || /^(jobs|careers|apply)\./i.test(url.hostname);
-    return jobish && doc.querySelector('input[type="file"]') !== null;
+    const jobish = JOBISH_PATH.test(url.pathname) || JOBISH_PATH.test(hashRoute(url)) || /^(jobs|careers|apply)\./i.test(url.hostname);
+    if (!jobish) return false;
+    // An application form, or a single posting's description page.
+    return doc.querySelector('input[type="file"]') !== null || POSTING_TEXT.test(jobDescription(doc).slice(0, 8000));
   }
 
   // Combine an existing record with a new sighting. Status only moves forward,
@@ -434,15 +459,21 @@
   }, true);
 
   // Warm the caches once the page has rendered its job details. Single-page
-  // job boards (LinkedIn) render the description late, so look twice.
-  for (const delay of [1500, 5000]) {
-    setTimeout(() => {
-      try {
-        const job = currentJob();
-        if (job) requirementsFor(job).catch(() => {});
-      } catch { /* ignore */ }
-    }, delay);
+  // job boards (LinkedIn, Oracle) render the description late and change jobs
+  // without reloading, so look twice after load and after each route change.
+  function warm() {
+    for (const delay of [1500, 5000]) {
+      setTimeout(() => {
+        try {
+          const job = currentJob();
+          if (job) requirementsFor(job).catch(() => {});
+        } catch { /* ignore */ }
+      }, delay);
+    }
   }
+  warm();
+  window.addEventListener("hashchange", warm);
+  window.addEventListener("popstate", warm);
 
   window.__SMARTFILL__ = window.__SMARTFILL__ || ({} as Window["__SMARTFILL__"]);
   window.__SMARTFILL__.tracker = {

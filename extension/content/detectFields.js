@@ -100,6 +100,16 @@ function isSearchLike(el, hints) {
     const own = [hints.ariaLabel, hints.placeholder, hints.name, hints.id].join(' ');
     return normalize(own.replace(/([a-z0-9])([A-Z])/g, '$1 $2')).split(' ').some((w) => SEARCH_WORDS.includes(w));
 }
+// Other places to type in. A country-code <select> beside a phone box, hidden
+// inputs, buttons and option lists don't count.
+const OTHER_FIELD_SEL = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]), textarea, [role="textbox"], [contenteditable="true"]';
+function holdsOtherFields(container, el) {
+    for (const other of Array.from(container.querySelectorAll(OTHER_FIELD_SEL))) {
+        if (other !== el && !other.contains(el) && !el.contains(other))
+            return true;
+    }
+    return false;
+}
 function fieldHints(el) {
     const hints = { label: '', placeholder: '', name: '', id: '', ariaLabel: '' };
     if (el.name)
@@ -137,6 +147,11 @@ function fieldHints(el) {
         }
         let container = el;
         for (let depth = 0; depth < 5 && container; depth += 1) {
+            // A container that holds other fields too (a form row, a whole section)
+            // has their labels as well: "Country" next to a LinkedIn box would make
+            // the LinkedIn box look like a country. Stop below it.
+            if (container !== el && holdsOtherFields(container, el))
+                break;
             if (container !== el) {
                 if (container.getAttribute('aria-labelledby')) {
                     for (const id of container.getAttribute('aria-labelledby').split(/\s+/)) {
@@ -307,6 +322,46 @@ function labelSimilarity(a, b) {
             shared += 1;
     return shared / (ta.size + tb.size - shared);
 }
+// ─── Value checks ─────────────────────────────────────────────────────────────
+// A last line of defence against learning (or filling) a value under the wrong
+// field: an email that isn't an email, a country that is a URL.
+const LOOKS_URL = /^(https?:\/\/|www\.)|\b(linkedin|github|leetcode|twitter|x)\.com\//i;
+const LOOKS_EMAIL = /@/;
+const PLAIN_TEXT_FIELDS = new Set([
+    'full_name', 'first_name', 'last_name', 'city', 'state', 'country', 'nationality', 'gender',
+    'university', 'degree', 'company', 'job_title', 'notice_period',
+]);
+const NAME_FIELDS = new Set(['full_name', 'first_name', 'last_name', 'city', 'state', 'country', 'nationality']);
+function plausibleValue(field, raw) {
+    const value = String(raw || '').trim();
+    if (!value)
+        return false;
+    const digits = value.replace(/\D/g, '');
+    switch (field) {
+        case 'email': return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
+        case 'phone': return /^[+()\d\s.-]+$/.test(value) && digits.length >= 7 && digits.length <= 15;
+        case 'linkedin': return /linkedin\.com\//i.test(value);
+        case 'github': return /github\.com\//i.test(value) || /^[a-z\d-]{1,39}$/i.test(value);
+        case 'leetcode': return /leetcode\.com\//i.test(value) || /^[\w-]{2,40}$/.test(value);
+        case 'portfolio': return /^\S+\.\S+$/.test(value) && !LOOKS_EMAIL.test(value);
+        case 'postal_code': return /^[a-z\d][a-z\d\s-]{1,9}$/i.test(value);
+        case 'graduation_year': return /^(19|20)\d\d$/.test(value);
+        case 'experience_years': {
+            const n = parseFloat(value);
+            return /^\d+(\.\d+)?\+?(\s*(years?|yrs?))?$/i.test(value) && n >= 0 && n <= 60;
+        }
+        case 'cgpa': {
+            const n = parseFloat(value);
+            return /^\d+(\.\d+)?(\s*\/\s*\d+(\.\d+)?)?%?$/.test(value) && n >= 0 && n <= 100;
+        }
+        case 'date_of_birth': return /\d/.test(value) && value.length <= 30;
+    }
+    if (PLAIN_TEXT_FIELDS.has(field) && (LOOKS_URL.test(value) || LOOKS_EMAIL.test(value)))
+        return false;
+    if (NAME_FIELDS.has(field) && (/\d/.test(value) || value.length > 80))
+        return false;
+    return value.length <= 500;
+}
 // Merge rather than replace: autofill, matchScore and tracker add to this object.
-window.__SMARTFILL__ = Object.assign(window.__SMARTFILL__ || {}, { classify, isForbidden, fieldHints, customFieldKey, labelSimilarity, ALIASES });
+window.__SMARTFILL__ = Object.assign(window.__SMARTFILL__ || {}, { classify, isForbidden, fieldHints, customFieldKey, labelSimilarity, plausibleValue, ALIASES });
 //# sourceMappingURL=detectFields.js.map
