@@ -211,6 +211,7 @@ describe("AI drafting: dropdowns and multiple choice", () => {
             <div role="radio" aria-checked="false" data-value="Remote" aria-label="Remote"></div>
             <div role="radio" aria-checked="false" data-value="Hybrid" aria-label="Hybrid"></div>
           </div></div>
+        <div><label for="cvfile">Resume/CV</label><input id="cvfile" type="file"></div>
       </form>`;
     // Google Forms-style radios toggle aria-checked when clicked.
     for (const r of Array.from(document.querySelectorAll('[role="radio"]'))) {
@@ -230,7 +231,7 @@ describe("AI drafting: dropdowns and multiple choice", () => {
           },
           onChanged: { addListener: () => {} },
         },
-        runtime: {
+        runtime: { id: "smartfill-test",
           onMessage: { addListener: () => {} },
           sendMessage: (msg: { questions: Array<{ id: string; label: string; options?: string[] }> }, cb: (r: unknown) => void) => {
             sent.push(msg as unknown as Record<string, unknown>);
@@ -365,6 +366,7 @@ describe("AI drafting: custom dropdowns (Workday, React Select)", () => {
           <div class="rs-container"><div class="select__control">
             <input id="nolabel" role="combobox" aria-haspopup="true">
           </div></div></div>
+        <div><label for="cvfile">Resume/CV</label><input id="cvfile" type="file"></div>
       </form>`;
     workday("auth", "auth");
     reactSelect("lvl", ["Junior", "Mid-level", "Senior"]);
@@ -380,7 +382,7 @@ describe("AI drafting: custom dropdowns (Workday, React Select)", () => {
           },
           onChanged: { addListener: () => {} },
         },
-        runtime: {
+        runtime: { id: "smartfill-test",
           onMessage: { addListener: () => {} },
           sendMessage: (msg: { questions: Array<{ id: string; label: string; options?: string[] }> }, cb: (r: unknown) => void) => {
             asked.push(...msg.questions);
@@ -444,7 +446,11 @@ describe("AI drafting on a form", () => {
         <div><label for="email">Email</label><input id="email"></div>
         <div><label for="middle">Middle name</label><input id="middle"></div>
         <div><label for="why">Why do you want to work at Acme Robotics?</label><textarea id="why"></textarea></div>
-        <div><label for="visa">Will you need visa sponsorship?</label><input id="visa"></div>
+        <div><label for="visa">Which robotics topic interests you most?</label><input id="visa"></div>
+        <div><label for="vs">Will you need visa sponsorship?</label><input id="vs"></div>
+        <div><label for="site">Personal website URL</label><textarea id="site"></textarea></div>
+        <div><label for="addr">Current address</label><textarea id="addr"></textarea></div>
+        <div><label for="cvfile">Resume/CV</label><input id="cvfile" type="file"></div>
         <div><label for="done">Describe a project you're proud of</label><textarea id="done">Already written</textarea></div>
       </form>`;
     Object.assign(window, {
@@ -462,7 +468,7 @@ describe("AI drafting on a form", () => {
           },
           onChanged: { addListener: () => {} },
         },
-        runtime: {
+        runtime: { id: "smartfill-test",
           onMessage: { addListener: () => {} },
           sendMessage: (msg: Record<string, unknown>, cb: (r: unknown) => void) => { sent.push(msg); cb(reply); },
         },
@@ -477,7 +483,7 @@ describe("AI drafting on a form", () => {
   it("only treats empty free-text questions as questions", () => {
     expect(window.__SMARTFILL__.ai!.questions().map((q) => q.label)).toEqual([
       "Why do you want to work at Acme Robotics?",
-      "Will you need visa sponsorship?",
+      "Which robotics topic interests you most?",
     ]);
   });
 
@@ -489,7 +495,7 @@ describe("AI drafting on a form", () => {
     expect(why.dataset.smartfillStatus).toBe("review");
     expect(why.title).toMatch(/Drafted by AI/);
     expect((document.getElementById("visa") as HTMLInputElement).value).toBe("");
-    expect(out).toEqual({ total: 2, drafted: 1, skipped: [{ label: "Will you need visa sponsorship?", note: "Not in your CV." }] });
+    expect(out).toEqual({ total: 2, drafted: 1, skipped: [{ label: "Which robotics topic interests you most?", note: "Not in your CV." }] });
   });
 
   it("passes on the AI error instead of filling anything", async () => {
@@ -506,6 +512,55 @@ describe("AI drafting on a form", () => {
     (buttons[0] as HTMLButtonElement).click();
     await new Promise((r) => setTimeout(r, 0));
     expect((document.getElementById("why") as HTMLTextAreaElement).value).toMatch(/robots/);
+    expect(document.querySelector(".smartfill-ai-draft")).toBeNull();
+  });
+
+  it("stays away from forms that aren't job applications", async () => {
+    // The same questions, but no CV upload, job page or applicant details.
+    document.getElementById("cvfile")!.parentElement!.remove();
+    document.getElementById("email")!.parentElement!.remove();
+    await new Promise((r) => setTimeout(r, 3100)); // past the page-type cache
+    expect(window.__SMARTFILL__.ai!.questions()).toEqual([]);
+    document.body.append(document.createElement("p")); // the page changes again
+    await new Promise((r) => setTimeout(r, 700));
+    expect(document.querySelector(".smartfill-ai-draft")).toBeNull();
+  });
+});
+
+describe("AI drafting: sites that are never applications", () => {
+  afterEach(() => { vi.restoreAllMocks(); document.body.innerHTML = ""; history.replaceState(null, "", "/"); });
+
+  it("offers nothing on GitHub, even with a CV upload and question-like boxes", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 300, height: 60, top: 0, right: 300, bottom: 60, left: 0, x: 0, y: 0, toJSON: () => ({}),
+    });
+    vi.spyOn(window, "location", "get").mockReturnValue(new URL("https://github.com/acme/robots/issues/new") as unknown as Location);
+    document.body.innerHTML = `<form>
+      <div><label for="t">Describe the bug you found</label><textarea id="t"></textarea></div>
+      <div><label for="f">Attach your CV or a screenshot</label><input id="f" type="file"></div>
+      <input type="search" aria-label="Search or jump to…" />
+    </form>`;
+    Object.assign(window, {
+      __SMARTFILL__: undefined,
+      ResizeObserver: class { observe() {} disconnect() {} },
+      chrome: {
+        storage: {
+          local: {
+            get: (_k: unknown, cb: (d: unknown) => void) => cb({
+              smartfill_profile: { fields: {} }, smartfill_ai: { geminiKey: "k" }, smartfill_resume: { text: CV },
+            }),
+            set: vi.fn(),
+          },
+          onChanged: { addListener: () => {} },
+        },
+        runtime: { id: "smartfill-test", onMessage: { addListener: () => {} }, sendMessage: vi.fn() },
+      },
+    });
+    for (const f of ["detectFields", "autofill", "matchScore", "tracker", "aiDraft"]) {
+      window.eval(readFileSync(resolve(`extension/content/${f}.js`), "utf8"));
+    }
+    expect(window.__SMARTFILL__.ai!.questions()).toEqual([]);
+    await new Promise((r) => setTimeout(r, 700));
     expect(document.querySelector(".smartfill-ai-draft")).toBeNull();
   });
 });

@@ -463,13 +463,32 @@
     }
     // At most one scan every 300 ms, however busy the page is. (Waiting for the
     // page to go quiet meant busy single-page apps were never scanned at all.)
+    // After the extension is reloaded or updated, this copy is cut off from it:
+    // stop quietly instead of throwing "Extension context invalidated" on every
+    // page change.
+    const alive = () => { try {
+        return Boolean(chrome.runtime?.id);
+    }
+    catch {
+        return false;
+    } };
     let scanTimer = null;
     function scheduleScan() {
+        if (!alive()) {
+            obs?.disconnect();
+            return;
+        }
         if (scanTimer)
             return;
-        scanTimer = setTimeout(() => { scanTimer = null; scan(); }, 300);
+        scanTimer = setTimeout(() => {
+            scanTimer = null;
+            try {
+                if (alive())
+                    scan();
+            }
+            catch { /* never break the page */ }
+        }, 300);
     }
-    scheduleScan();
     // Ignore SmartFill's own badges and style changes that don't involve fields
     // (animations, carousels), so busy pages aren't rescanned all the time.
     const relevant = (r) => {
@@ -477,7 +496,8 @@
         if (t.nodeType !== 1 || t.closest?.(`.${BADGE_CLASS}, .smartfill-ai-draft`))
             return false;
         if (r.type === "childList") {
-            return Array.from(r.addedNodes).some((n) => n.nodeType === 1 && !n.querySelector?.(`.${BADGE_CLASS}`));
+            return Array.from(r.addedNodes).some((n) => n.nodeType === 1
+                && !n.classList.contains("smartfill-ai-draft") && !n.querySelector?.(`.${BADGE_CLASS}`));
         }
         return t.matches(INPUT_SEL) ? !t.dataset.smartfillStatus : t.querySelector(INPUT_SEL) !== null;
     };
@@ -487,6 +507,7 @@
     obs.observe(document.documentElement, {
         childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-hidden"],
     });
+    scheduleScan();
     // Single-page apps change route without reloading.
     window.addEventListener("hashchange", () => { scheduleScan(); burst(); });
     window.addEventListener("popstate", () => { scheduleScan(); burst(); });

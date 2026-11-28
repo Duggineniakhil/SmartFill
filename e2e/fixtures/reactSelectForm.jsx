@@ -44,6 +44,7 @@ function App() {
       <label id="langs-label" htmlFor="langs">Which languages do you use professionally?</label>
       <Select inputId="langs" aria-labelledby="langs-label" classNamePrefix="select" isMulti options={LANGS} value={langs} onChange={setLangs} />
       <WorkdayButton id="auth" label="Are you legally authorized to work in Germany?" options={["Yes", "No"]} value={auth} onPick={setAuth} />
+      <div><label htmlFor="resume">Resume/CV</label><input id="resume" type="file" /></div>
       <output id="out-level">{level ? level.value : ""}</output>
       <output id="out-langs">{langs.map((l) => l.value).join(",")}</output>
       <output id="out-auth">{auth}</output>

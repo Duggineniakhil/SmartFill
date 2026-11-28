@@ -14,7 +14,7 @@ function loadContentScripts(storage: Record<string, unknown>): Listener {
           set: vi.fn(),
         },
       },
-      runtime: {
+      runtime: { id: "smartfill-test",
         onMessage: { addListener: (listener: Listener) => { messageListener = listener; } },
       },
     },

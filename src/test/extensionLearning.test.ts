@@ -16,7 +16,7 @@ function load(withAutofill = false): Sf {
         local: { get: (_k: unknown, cb: (d: unknown) => void) => cb({ ...stored }), set },
         onChanged: { addListener: () => {} },
       },
-      runtime: { onMessage: { addListener: () => {} } },
+      runtime: { id: "smartfill-test", onMessage: { addListener: () => {} } },
     },
   });
   window.eval(readFileSync(resolve("extension/content/detectFields.js"), "utf8"));

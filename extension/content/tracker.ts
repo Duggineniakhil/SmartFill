@@ -452,7 +452,7 @@
         : control.innerText || control.textContent || control.getAttribute("aria-label") || "";
       if (!SUBMIT_TEXT.test(clean(label))) return;
       const job = currentJob();
-      if (job) record(job, "applied");
+      if (job) record(job, "applied").catch(() => {});
     } catch {
       // Never let tracking break the page's own click handling.
     }

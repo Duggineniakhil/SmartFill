@@ -41,6 +41,60 @@
   const FILE_TEXT = /\.(pdf|docx?|rtf|txt|odt|pages|png|jpe?g)\b|\b(attach|upload|drag (and|&) drop|dropbox|google drive|enter manually|browse files?)\b/i;
   const skipLabel = (label: string) => !label || label.length < 3 || label.length > 400 || SENSITIVE.test(label) || CONSENT.test(label) || FILE_TEXT.test(label);
 
+  // ─── Is this a job application? ───────────────────────────────────────────────
+  // Drafting is only offered on job applications: not on GitHub, mail, chat or
+  // any other site with a text box.
+
+  // Sites that are never job applications (their own careers pages aside).
+  const NOT_JOB_HOSTS = /(^|\.)(github\.com|gitlab\.com|bitbucket\.org|stackoverflow\.com|stackexchange\.com|reddit\.com|x\.com|twitter\.com|facebook\.com|instagram\.com|youtube\.com|mail\.google\.com|outlook\.live\.com|outlook\.office\.com|notion\.so|slack\.com|discord\.com|chatgpt\.com|claude\.ai|gemini\.google\.com|web\.whatsapp\.com|wikipedia\.org|medium\.com|vercel\.com|netlify\.com|npmjs\.com|leetcode\.com|kaggle\.com)$/i;
+  const APPLICANT_FIELDS = new Set(["full_name", "first_name", "last_name", "email", "phone", "linkedin", "resume"]);
+
+  // False once the extension has been reloaded or updated under this page.
+  const alive = () => { try { return Boolean(chrome.runtime?.id); } catch { return false; } };
+
+  let contextCache: { url: string; at: number; value: boolean } | null = null;
+
+  function onApplication(): boolean {
+    const now = Date.now();
+    if (contextCache && contextCache.url === location.href && now - contextCache.at < 3000) return contextCache.value;
+    const value = computeOnApplication();
+    contextCache = { url: location.href, at: now, value };
+    return value;
+  }
+
+  function computeOnApplication(): boolean {
+    if (NOT_JOB_HOSTS.test(location.hostname) && !/\b(careers?|jobs?)\b/i.test(location.pathname)) return false;
+    try {
+      if (sf.tracker?.isJobPage(document, location.href)) return true;
+    } catch { /* fall through */ }
+    // A form that asks for a CV, or for several of the applicant's details.
+    const file = document.querySelector('input[type="file"]');
+    if (file && /\b(resume|résumé|cv|curriculum vitae)\b/i.test(clean(file.closest("form, section, div")?.textContent).slice(0, 2000))) return true;
+    let details = 0;
+    for (const el of Array.from(document.querySelectorAll("input, textarea, select")) as HTMLElement[]) {
+      const { canonicalField, confidence } = sf.classify(el);
+      if (canonicalField && confidence >= 0.75 && APPLICANT_FIELDS.has(canonicalField) && ++details >= 3) return true;
+    }
+    return false;
+  }
+
+  // Page chrome and comment boxes aren't part of an application.
+  const OUTSIDE_FORM = 'nav, header, footer, [role="search"], search, [role="navigation"], [role="banner"], [role="dialog"][aria-label*="comment" i]';
+
+  // Answers only the applicant can give, or that are profile details, not
+  // questions for the AI: contact details, links, dates, money, IDs.
+  const NOT_FOR_AI = /\b(address|street|city|zip|postal|pin ?code|phone|mobile|e-?mail|url|link|website|portfolio|github|linkedin|twitter|username|user name|password|search|filter|coupon|promo|captcha|signature|initials|date|dob|birth|salary|ctc|compensation|pay|notice period|start date|reference|referr(al|er|ed)|employee (id|number)|national id|pan|aadhaar|passport|visa|sponsor(ship)?)s?\b/i;
+  // Wording of questions that want a written answer.
+  const WRITTEN_ANSWER = /\b(cover letter|motivation|why|describe|tell us|explain|about (yourself|you)|summary|additional (information|info|comments)|anything else|achievement|accomplish|project|challenge|interest(ed)? in|strengths?|weakness|example|share|walk us through|what makes you|how would you|how do you|what would you)\b/i;
+
+  // Does this text box ask a question the AI should answer?
+  function isQuestion(label: string, long: boolean): boolean {
+    if (NOT_FOR_AI.test(label) && !/^(why|describe|tell us|explain|how|what)\b/i.test(label)) return false;
+    if (QUESTION_LABEL.test(label) || WRITTEN_ANSWER.test(label)) return true;
+    // A long box with a long label ("Please provide any further details about…").
+    return long && label.length >= 25 && /\s/.test(label);
+  }
+
   function shown(el: Element): boolean {
     const r = el.getBoundingClientRect();
     return r.width > 0 || r.height > 0;
@@ -62,7 +116,7 @@
       if (!key) continue;
       const label = stripLabel(key.label);
       const isTextarea = el instanceof HTMLTextAreaElement;
-      if (skipLabel(label) || (!isTextarea && !QUESTION_LABEL.test(label) && label.length < 25)) continue;
+      if (el.closest(OUTSIDE_FORM) || skipLabel(label) || !isQuestion(label, isTextarea)) continue;
       const max = (el as HTMLInputElement).maxLength;
       const maxLength = max && max > 0 && max < 100000 ? max : undefined;
       out.push({
@@ -423,6 +477,7 @@
   }
 
   function allTargets(): Target[] {
+    if (!onApplication()) return [];
     return [...textTargets(), ...selectTargets(), ...groupTargets(), ...customTargets()];
   }
 
@@ -442,6 +497,7 @@
     return new Promise((resolve) => {
       try {
         chrome.runtime.sendMessage({ type: "SMARTFILL_AI", ...message }, (res) => {
+          void chrome.runtime.lastError; // read, so Chrome doesn't log it
           resolve((res as Record<string, unknown>) || { ok: false, error: "No reply from SmartFill. Reload the page and try again." });
         });
       } catch {
@@ -489,15 +545,23 @@
   // ─── Per-field "✦ Draft" button on long questions ───────────────────────────
 
   let aiReady = false;
+  // Remove functions of the Draft buttons on the page.
+  const buttons = new Set<() => void>();
 
   function refreshReady(): Promise<void> {
     return new Promise((resolve) => {
-      chrome.storage.local.get(["smartfill_ai", "smartfill_resume", "enabled"], (d) => {
-        const s = d.smartfill_ai || {};
-        const key = s.geminiKey?.trim() || s.groqKey?.trim();
-        aiReady = d.enabled !== false && Boolean(key && d.smartfill_resume?.text?.trim());
+      if (!alive()) { aiReady = false; resolve(); return; }
+      try {
+        chrome.storage.local.get(["smartfill_ai", "smartfill_resume", "enabled"], (d) => {
+          const s = d.smartfill_ai || {};
+          const key = s.geminiKey?.trim() || s.groqKey?.trim();
+          aiReady = d.enabled !== false && Boolean(key && d.smartfill_resume?.text?.trim());
+          resolve();
+        });
+      } catch {
+        aiReady = false;
         resolve();
-      });
+      }
     });
   }
 
@@ -533,7 +597,9 @@
       window.removeEventListener("resize", position);
       el.removeEventListener("input", onInput);
       delete el.dataset.smartfillAiButton;
+      buttons.delete(cleanup);
     };
+    buttons.add(cleanup);
     const onInput = () => { if (sf.fields?.value(el)) cleanup(); };
 
     btn.addEventListener("click", async (ev) => {
@@ -555,7 +621,9 @@
   }
 
   function scan() {
-    if (!aiReady) return;
+    if (!aiReady || !alive()) return;
+    // Not (or no longer, after a route change) an application: no buttons.
+    if (!onApplication()) { for (const remove of Array.from(buttons)) remove(); return; }
     for (const t of textTargets()) {
       // Only long questions get a button; a suggestion badge takes priority.
       if (t.q.kind !== "long" || !t.textEl || t.textEl.dataset.smartfill === "1") continue;
@@ -564,12 +632,24 @@
   }
 
   // At most one scan every 600 ms, even on pages that never stop changing.
+  // After the extension is reloaded or updated this copy is cut off from it:
+  // stop quietly instead of throwing on every page change.
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const schedule = () => { if (timer) return; timer = setTimeout(() => { timer = null; scan(); }, 600); };
+  const observer = new MutationObserver((records) => {
+    // Ignore our own Draft buttons coming and going.
+    if (records.every((r) => Array.from(r.addedNodes).concat(Array.from(r.removedNodes))
+      .every((n) => (n as Element).classList?.contains(BUTTON_CLASS)))) return;
+    schedule();
+  });
+  const schedule = () => {
+    if (!alive()) { observer.disconnect(); return; }
+    if (timer) return;
+    timer = setTimeout(() => { timer = null; try { scan(); } catch { /* never break the page */ } }, 600);
+  };
   window.addEventListener("hashchange", schedule);
   window.addEventListener("popstate", schedule);
   refreshReady().then(schedule);
-  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
   chrome.storage.onChanged?.addListener((changes, area) => {
     if (area === "local" && (changes.smartfill_ai || changes.smartfill_resume || changes.enabled)) refreshReady().then(schedule);
   });

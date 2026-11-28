@@ -459,7 +459,7 @@
                 return;
             const job = currentJob();
             if (job)
-                record(job, "applied");
+                record(job, "applied").catch(() => { });
         }
         catch {
             // Never let tracking break the page's own click handling.

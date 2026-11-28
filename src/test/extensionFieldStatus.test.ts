@@ -12,7 +12,7 @@ function loadScripts(storage: Record<string, unknown>) {
           set: vi.fn(),
         },
       },
-      runtime: { onMessage: { addListener: () => {} } },
+      runtime: { id: "smartfill-test", onMessage: { addListener: () => {} } },
     },
     ResizeObserver: class { observe() {} disconnect() {} },
   });

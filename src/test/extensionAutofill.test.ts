@@ -50,7 +50,7 @@ describe("SmartFill content scripts", () => {
           set: vi.fn(),
         },
       },
-      runtime: {
+      runtime: { id: "smartfill-test",
         onMessage: {
           addListener: (listener: typeof messageListener) => { messageListener = listener; },
         },
