@@ -109,7 +109,10 @@ function isSearchLike(el: HTMLElement, hints: FieldHints): boolean {
   if (role === 'searchbox' || role === 'combobox') return true;
   if (el.closest('[role="search"], search')) return true;
   const own = [hints.ariaLabel, hints.placeholder, hints.name, hints.id].join(' ');
-  return normalize(own.replace(/([a-z0-9])([A-Z])/g, '$1 $2')).split(' ').some((w) => SEARCH_WORDS.includes(w));
+  if (normalize(own.replace(/([a-z0-9])([A-Z])/g, '$1 $2')).split(' ').some((w) => SEARCH_WORDS.includes(w))) return true;
+  // A short visible label like "Search", "Filter by name" or "Find customer".
+  const label = normalize(hints.label.split('\n')[0] || '');
+  return label.split(' ').length <= 4 && /^(search|filter|find|lookup|look up|quick search|jump to)\b/.test(label);
 }
 
 // Other places to type in. A country-code <select> beside a phone box, hidden

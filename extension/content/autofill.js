@@ -36,6 +36,81 @@
             return r.width > 0 && r.height > 0;
         });
     }
+    // ─── Is this a form about the user? ─────────────────────────────────────────
+    // SmartFill only fills and learns in forms that ask about the user: at least
+    // two fields it recognises (name, email, phone, …). A lone "name" box in a
+    // product search or filter bar is left alone.
+    const PAGE_TOOLS = 'nav, header, [role="search"], search, [role="toolbar"], [role="navigation"], [role="banner"], [role="menu"]';
+    // The form a field belongs to: its <form>, else the smallest box around it
+    // that holds a few fields.
+    function formOf(el) {
+        const form = el.closest('form, [role="form"]');
+        if (form)
+            return form;
+        // Without a <form>: the nearest box (up to four levels) with other fields
+        // in it. A field with no neighbours stands alone; the whole page isn't
+        // its form.
+        let box = el.parentElement;
+        for (let depth = 0; box && box !== document.body && depth < 4; depth++, box = box.parentElement) {
+            if (allFields(box).length >= 2)
+                return box;
+        }
+        // A simple page with no <form> at all is one form.
+        if (!document.querySelector('form, [role="form"]'))
+            return document.body;
+        return el.parentElement || el;
+    }
+    function knownFieldsIn(root) {
+        const kinds = new Set();
+        for (const f of allFields(root)) {
+            const { canonicalField, confidence } = classify(f);
+            if (canonicalField && confidence >= AUTOFILL_THRESHOLD)
+                kinds.add(canonicalField);
+        }
+        return kinds.size;
+    }
+    // Forms about something else: business apps (POS, CRM, admin panels) have
+    // "Add client" and "New product" forms that look just like a personal one.
+    const OTHER_SUBJECT = /\b(products?|items?|sku|barcodes?|inventory|stock|catalog(ue)?|customers?|clients?|suppliers?|vendors?|invoices?|bills?|billing|orders?|employees?|staff|patients?|students?|leads?|repositor(y|ies)|tickets?|warehouses?)\b/i;
+    function subjectText(root) {
+        const bits = [location.pathname.replace(/[/_-]+/g, " "), document.title];
+        for (const h of Array.from(root.querySelectorAll('h1, h2, h3, h4, legend, [role="heading"], button, [type="submit"]')).slice(0, 30)) {
+            bits.push(h.innerText || h.textContent || h.value || "");
+        }
+        return bits.join(" ");
+    }
+    // Values that check themselves (an email must look like an email), so a
+    // single one of them is safe to fill or learn on its own.
+    const SELF_CHECKING = new Set(["email", "phone", "linkedin", "github", "leetcode", "portfolio", "twitter"]);
+    function formInfo(root) {
+        return {
+            other: OTHER_SUBJECT.test(subjectText(root)),
+            known: knownFieldsIn(root),
+            // A <form>, or Google Forms-style question blocks.
+            real: root.closest('form, [role="form"]') !== null
+                || root.querySelector('[role="listitem"] [role="heading"]') !== null
+                || (root.matches('[role="listitem"]') && root.querySelector('[role="heading"]') !== null),
+        };
+    }
+    // May SmartFill fill or learn a field of this kind in this form?
+    function allowedIn(info, kind) {
+        if (info.other)
+            return false;
+        if (info.known >= 2)
+            return true;
+        // One recognised field: a self-checking value, a remembered custom
+        // question, or anything inside a real form.
+        return info.real || !kind || SELF_CHECKING.has(kind);
+    }
+    function aboutUser(el, cache) {
+        if (el.closest(PAGE_TOOLS))
+            return false;
+        const root = formOf(el);
+        if (!cache.has(root))
+            cache.set(root, formInfo(root));
+        const { canonicalField, confidence } = classify(el);
+        return allowedIn(cache.get(root), canonicalField && confidence >= SUGGEST_THRESHOLD ? canonicalField : null);
+    }
     function fieldValue(el) {
         if (el instanceof HTMLSelectElement) {
             // A placeholder option ("Select…", value "") counts as empty. Store the
@@ -83,7 +158,7 @@
         const learnCustom = fields.length >= 2 && !root.querySelector('input[type="password"]');
         for (const el of fields) {
             const val = fieldValue(el);
-            if (!val)
+            if (!val || el.closest(PAGE_TOOLS))
                 continue;
             const { canonicalField, confidence } = classify(el);
             if (canonicalField && confidence >= AUTOFILL_THRESHOLD) {
@@ -97,6 +172,14 @@
             if (custom)
                 customCollected[custom.key] = { label: custom.label, value: val };
         }
+        // Profile details are only learned from forms about the user (two or more
+        // of them), never from a lone box such as a product search.
+        const info = formInfo(root);
+        if (info.other)
+            return;
+        for (const k of Object.keys(collected))
+            if (!allowedIn(info, k))
+                delete collected[k];
         if (Object.keys(collected).length === 0 && Object.keys(customCollected).length === 0)
             return;
         chrome.storage.local.get(["smartfill_settings", "smartfill_profile", "enabled"], (data) => {
@@ -425,7 +508,10 @@
                 return;
             const fields = allFields();
             const missing = [];
+            const forms = new Map();
             for (const el of fields) {
+                if (!aboutUser(el, forms))
+                    continue;
                 if (fieldValue(el)) {
                     // Typed or pasted in without a trusted input event (some editors).
                     if (el.dataset.smartfillStatus === "missing")
@@ -555,8 +641,9 @@
                 const profile = data.smartfill_profile || {};
                 let filled = 0;
                 const missing = [];
+                const forms = new Map();
                 for (const el of allFields()) {
-                    if (fieldValue(el))
+                    if (fieldValue(el) || !aboutUser(el, forms))
                         continue;
                     const fill = resolveFill(el, profile);
                     if (!fill) {

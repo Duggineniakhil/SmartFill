@@ -91,6 +91,54 @@ describe("learning and filling", () => {
     expect((stored.smartfill_profile as { fields: Record<string, string> }).fields).toEqual({ city: "Rajampet", full_name: "Alex Morgan" });
   });
 
+  it("leaves search and filter boxes alone, and fills only forms about the user", async () => {
+    stored = {
+      smartfill_profile: { fields: { full_name: "Akhil Duggineni", email: "akhil@example.com" } },
+      smartfill_settings: { autoFillEnabled: true },
+    };
+    // A product filter bar (like a POS inventory page): "Search" label, a
+    // placeholder mentioning names, and two dropdowns.
+    document.body.innerHTML = `
+      <div class="filters">
+        <div><label for="q">Search</label><input id="q" placeholder="Name, SKU or barcode" /></div>
+        <div><label for="cat">Category</label><select id="cat"><option>All Categories</option></select></div>
+        <div><label for="st">Stock status</label><select id="st"><option>All</option></select></div>
+      </div>
+      <div class="panel"><label for="n">Name</label><input id="n" /></div>
+      <form>
+        <div><label for="fn">Full name</label><input id="fn" /></div>
+        <div><label for="em">Email</label><input id="em" /></div>
+      </form>`;
+    load(true);
+    const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
+    await vi.waitFor(() => expect(value("fn")).toBe("Akhil Duggineni"), { timeout: 2000 });
+    expect(value("em")).toBe("akhil@example.com");
+    expect(value("q")).toBe("");
+    expect(value("n")).toBe("");
+    expect(document.getElementById("q")!.dataset.smartfillStatus).toBeUndefined();
+    expect(document.querySelector(".smartfill-badge")).toBeNull();
+  });
+
+  it("doesn't learn or fill forms about something else (a product, a client)", async () => {
+    stored = { smartfill_profile: { fields: { full_name: "Akhil Duggineni", email: "akhil@example.com" } }, smartfill_settings: { autoFillEnabled: true } };
+    document.body.innerHTML = `<form><h2>Add client</h2>
+      <div><label for="cn">Name</label><input id="cn" /></div>
+      <div><label for="ce">Email</label><input id="ce" /></div>
+      <button type="submit">Save client</button></form>`;
+    load(true);
+    await new Promise((r) => setTimeout(r, 500));
+    expect((document.getElementById("cn") as HTMLInputElement).value).toBe("");
+    expect((document.getElementById("ce") as HTMLInputElement).value).toBe("");
+  });
+
+  it("doesn't learn from a product form", () => {
+    document.body.innerHTML = `<form><h2>Add product</h2><label for="n">Name</label><input id="n" value="Blue T-shirt" />
+      <label for="p">Price</label><input id="p" value="499" /></form>`;
+    load(true);
+    document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    expect(set).not.toHaveBeenCalled();
+  });
+
   it("refills a field the page wiped, but not one the user cleared", async () => {
     stored = { smartfill_profile: { fields: { full_name: "Alex Morgan" } }, smartfill_settings: { autoFillEnabled: true } };
     document.body.innerHTML = `<form><label for="nm">Full name</label><input id="nm" /></form>`;
