@@ -26,7 +26,7 @@
   <img src="docs/screenshots/tracker-board.png" alt="SmartFill application tracker: a board of applications from Interested to Offer, each with a match score" width="900" />
 </p>
 
-**Works on:** Greenhouse · Lever · Workday · Ashby · LinkedIn · SmartRecruiters · iCIMS · Wellfound · Google Forms ·
+**Works on:** Greenhouse · Lever · Workday · Ashby · LinkedIn · SmartRecruiters · iCIMS · Oracle Recruiting · Wellfound · Google Forms ·
 company careers pages
 
 ## How it works
@@ -54,7 +54,13 @@ and the answers you give to custom questions. Next time, it fills them for you.
 - 🔴 **Red** — recognised, but nothing saved for it yet.
 
 Hover any field to see why it has that colour; the outline disappears once you edit the field. Works inside
-embedded forms like Greenhouse iframes and Google Forms.
+embedded forms like Greenhouse iframes and Google Forms, and keeps up with single-page sites that change step or
+re-draw a form: new fields are filled as they appear, and a value the site wipes is put back.
+
+**Only forms about you.** SmartFill fills and learns in forms that ask about you, never in search or filter boxes,
+site headers and menus, or forms about something else — a product, a client, an order or an invoice in a shop or
+admin app. Before learning, every value is checked against its field (an email must look like an email, a country
+can't be a link), and anything learned by mistake earlier is cleaned up.
 
 <br clear="right" />
 
@@ -83,6 +89,11 @@ you want to work here?" using your CV and the job description.
 - **Answers dropdowns, radio buttons and checkboxes too** — including Google Forms, Workday's pop-up lists and
   React Select menus on Greenhouse. SmartFill opens each menu to read its options, and the AI must pick from the
   real options; anything else is thrown away. Dropdowns that only show options as you type are left for you.
+- **Only on job applications, only real questions.** The ✦ Draft button appears on application forms — never
+  on GitHub, email, chat or other sites — and only on boxes that ask a question. Contact details, links, dates,
+  salary and upload boxes are left for you.
+- **Answers that sound like you.** Each answer responds to exactly what's asked, uses one or two real examples
+  from your CV, names the company and role, avoids stock phrases, and stays under the box's character limit.
 - **Drafts are outlined amber** so you read and edit each one before submitting.
 - **No made-up facts.** If your CV doesn't cover a question (salary, visa, start date), the field stays empty
   and the popup tells you why.
@@ -100,7 +111,7 @@ provider has since retired, SmartFill switches to the current default instead of
 
 ### From Interested to Offer — application tracker
 
-Click Submit on Greenhouse, Lever, Workday, Ashby, iCIMS, LinkedIn or a company careers page and the application lands
+Click Submit on Greenhouse, Lever, Workday, Ashby, iCIMS, Oracle Recruiting, LinkedIn or a company careers page and the application lands
 on your board with the company, role, location and date. Save jobs for later with **Track this job** in the
 popup. Open the board with **Open tracker**.
 
@@ -140,6 +151,8 @@ Everything except the optional AI works offline, on your device. Here's exactly 
   and "I agree" boxes are never touched.
 - **Never learns secrets.** Passwords, OTPs, card, bank and ID numbers, search boxes and login forms are
   ignored — never captured, never filled.
+- **Stays in its lane.** Search and filter boxes, site menus and business forms (products, clients, orders) are
+  left alone, and values that don't fit their field are never saved.
 
 ## Install in 2 minutes
 
@@ -214,6 +227,9 @@ docs/screenshots/     images used in this README and on the website
 - [x] AI answers for custom dropdowns (Workday, React Select and other accessible dropdowns)
 - [x] Automatic fallback between Gemini and Groq
 - [x] iCIMS job pages
+- [x] Oracle Recruiting and other single-page career sites
+- [x] Fills and learns only in forms about you; values checked before they're saved
+- [x] AI drafting only on job applications, only for real questions
 - [ ] Multiple profiles
 - [ ] Import / export profiles
 - [ ] Cloud sync

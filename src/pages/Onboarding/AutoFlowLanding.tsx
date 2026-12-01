@@ -7,7 +7,7 @@ import boardShot from "../../../docs/screenshots/tracker-board.png?url";
 import cvShot from "../../../docs/screenshots/cv-panel.png?url";
 import aiShot from "../../../docs/screenshots/ai-settings.png?url";
 
-const PLATFORMS = ["Greenhouse", "Lever", "Workday", "Ashby", "LinkedIn", "SmartRecruiters", "iCIMS", "Wellfound", "Google Forms", "Company careers pages"];
+const PLATFORMS = ["Greenhouse", "Lever", "Workday", "Ashby", "LinkedIn", "SmartRecruiters", "iCIMS", "Oracle Recruiting", "Wellfound", "Google Forms", "Company careers pages"];
 
 const STEPS = [
   { n: "01", t: "Teach it once", d: "Fill one application by hand and upload your CV (PDF, Word or text). SmartFill learns your details on your device." },
@@ -23,6 +23,7 @@ const SAFETY = [
   { t: "No made-up facts", d: "The AI may only use what's in your CV. If your CV doesn't answer a question (salary, visa, start date), the field stays empty and you're told why." },
   { t: "Some things are always yours", d: "Equal-opportunity questions (gender, race, veteran, disability…), consent and \"I agree\" boxes are never touched." },
   { t: "Never learns secrets", d: "Passwords, OTPs, card, bank and ID numbers, search boxes and login forms are ignored — never captured, never filled." },
+  { t: "Stays in its lane", d: "Search and filter boxes, site menus and business forms (products, clients, orders) are left alone, and values that don't fit their field are never saved." },
 ];
 
 export default function AutoFlowLanding() {
@@ -199,7 +200,10 @@ export default function AutoFlowLanding() {
           <p>Fill a form once and SmartFill remembers it — name, email, phone, education, links, experience, notice period and the
             answers you give to custom questions. Next time, it fills them for you.</p>
           <Legend />
-          <p>Hover any field to see why it has that colour. Works inside embedded forms like Greenhouse iframes and Google Forms.</p>
+          <p>Hover any field to see why it has that colour. Works inside embedded forms like Greenhouse iframes and Google Forms,
+            and keeps up with single-page sites as new steps appear.</p>
+          <p><strong>Only forms about you.</strong> Search boxes, site menus and forms about a product, a client or an order are
+            left alone, and every value is checked against its field before it's saved.</p>
         </Feature>
 
         <Feature
@@ -230,6 +234,8 @@ export default function AutoFlowLanding() {
           <ul className="space-y-2 list-none">
             <Bullet>Answers dropdowns, radio buttons and checkboxes too — including Workday's pop-up lists and React Select
               menus on Greenhouse. It must pick from the real options; anything else is thrown away.</Bullet>
+            <Bullet>Only on job applications, and only on boxes that ask a question — never on GitHub, email or chat, and never on contact, link, date or upload fields.</Bullet>
+            <Bullet>Answers respond to exactly what's asked, with one or two real examples from your CV, no stock phrases, and under the box's limit.</Bullet>
             <Bullet>Drafts are outlined amber so you read and edit each one before submitting.</Bullet>
             <Bullet>If your CV doesn't cover a question, the field stays empty and the popup tells you why.</Bullet>
             <Bullet>Add both keys and one backs up the other: if Gemini is down or overloaded, Groq answers instead, and the other way round.</Bullet>
@@ -243,7 +249,7 @@ export default function AutoFlowLanding() {
           alt="The tracker board with Interested, Applied, Interview, Offer and Closed columns, stats, match scores and a follow-up nudge"
           wide
         >
-          <p>Click Submit on Greenhouse, Lever, Workday, Ashby, iCIMS, LinkedIn or a company careers page and the application lands on
+          <p>Click Submit on Greenhouse, Lever, Workday, Ashby, iCIMS, Oracle Recruiting, LinkedIn or a company careers page and the application lands on
             your board with the company, role, location and date. Save jobs for later with <strong>Track this job</strong>.</p>
           <ul className="space-y-2 list-none">
             <Bullet>Drag cards through Interested → Applied → Interview → Offer, or to Closed.</Bullet>
@@ -280,8 +286,9 @@ export default function AutoFlowLanding() {
             </p>
           </div>
           <div className="grid sm:grid-cols-2 gap-px bg-zinc-900">
-            {SAFETY.map((f) => (
-              <div key={f.t} className="bg-[#0a0a0b] p-6">
+            {SAFETY.map((f, i) => (
+              // An odd last card spans both columns, so the grid has no gap.
+              <div key={f.t} className={`bg-[#0a0a0b] p-6${SAFETY.length % 2 && i === SAFETY.length - 1 ? " sm:col-span-2" : ""}`}>
                 <div className="flex items-baseline gap-3">
                   <span className="text-cyan-400">⚡</span>
                   <div>
